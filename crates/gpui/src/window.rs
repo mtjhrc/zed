@@ -3912,6 +3912,62 @@ impl Window {
             PlatformInput::ScrollWheel(scroll_wheel) => {
                 self.mouse_position = scroll_wheel.position;
                 self.modifiers = scroll_wheel.modifiers;
+
+                let (vertical_scroll, horizontal_scroll) = match scroll_wheel.delta {
+                    crate::ScrollDelta::Lines(lines) => (lines.y, lines.x),
+                    crate::ScrollDelta::Pixels(pixels) => (pixels.y.0 / 10.0, pixels.x.0 / 10.0),
+                };
+
+                // Try vertical scroll keystroke first
+                if vertical_scroll != 0.0 {
+                    let scroll_key = if vertical_scroll > 0.0 {
+                        "scroll_up"
+                    } else {
+                        "scroll_down"
+                    };
+
+                    let keystroke = crate::Keystroke {
+                        modifiers: scroll_wheel.modifiers,
+                        key: scroll_key.to_string(),
+                        key_char: None,
+                    };
+
+                    // Try to dispatch directly to keybinding system without recursive event dispatch
+                    if self.try_dispatch_keystroke_to_bindings(keystroke, cx) {
+                        // Keystroke was handled by a keybinding, prevent normal scroll event
+                        cx.propagate_event = false;
+                        return DispatchEventResult {
+                            propagate: false,
+                            default_prevented: true,
+                        };
+                    }
+                }
+
+                // Try horizontal scroll keystroke if vertical didn't handle it
+                if horizontal_scroll != 0.0 {
+                    let scroll_key = if horizontal_scroll > 0.0 {
+                        "scroll_right"
+                    } else {
+                        "scroll_left"
+                    };
+
+                    let keystroke = crate::Keystroke {
+                        modifiers: scroll_wheel.modifiers,
+                        key: scroll_key.to_string(),
+                        key_char: None,
+                    };
+
+                    // Try to dispatch directly to keybinding system without recursive event dispatch
+                    if self.try_dispatch_keystroke_to_bindings(keystroke, cx) {
+                        // Keystroke was handled by a keybinding, prevent normal scroll event
+                        cx.propagate_event = false;
+                        return DispatchEventResult {
+                            propagate: false,
+                            default_prevented: true,
+                        };
+                    }
+                }
+
                 PlatformInput::ScrollWheel(scroll_wheel)
             }
             // Translate dragging and dropping of external files from the operating system
@@ -4279,6 +4335,31 @@ impl Window {
         self.pending_input
             .as_ref()
             .map(|pending_input| pending_input.keystrokes.as_slice())
+    }
+
+    /// Try to dispatch a keystroke directly to the keybinding system without recursive event dispatch.
+    /// Returns true if the keystroke was handled by a keybinding.
+    fn try_dispatch_keystroke_to_bindings(&mut self, keystroke: Keystroke, cx: &mut App) -> bool {
+        let initial_propagate = cx.propagate_event;
+        cx.propagate_event = true;
+
+        // Create synthetic KeyDownEvent and dispatch directly to existing key system
+        let key_event = KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+        };
+
+        // Use existing dispatch_key_event instead of reimplementing - it handles drawing,
+        // keystroke interceptors, multi-stroke bindings, etc.
+        self.dispatch_key_event(&key_event, cx);
+
+        // If propagation was stopped, a keybinding handled it
+        let was_handled = !cx.propagate_event;
+
+        // Restore original propagation state
+        cx.propagate_event = initial_propagate;
+
+        was_handled
     }
 
     fn replay_pending_input(&mut self, replays: SmallVec<[Replay; 1]>, cx: &mut App) {

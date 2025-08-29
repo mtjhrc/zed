@@ -424,6 +424,10 @@ fn is_printable_key(key: &str) -> bool {
             | "end"
             | "back"
             | "forward"
+            | "scroll_up"
+            | "scroll_down"
+            | "scroll_left"
+            | "scroll_right"
             | "escape"
     )
 }
