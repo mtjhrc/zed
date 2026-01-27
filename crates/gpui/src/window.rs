@@ -4347,6 +4347,7 @@ impl Window {
         let key_event = KeyDownEvent {
             keystroke: keystroke.clone(),
             is_held: false,
+            prefer_character_input: false,
         };
 
         // Use existing dispatch_key_event instead of reimplementing - it handles drawing,
